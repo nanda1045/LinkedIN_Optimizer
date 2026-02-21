@@ -2,13 +2,14 @@
 API routes for LinkedIn profile optimization.
 """
 
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, HTTPException, UploadFile, File
 from pydantic import BaseModel
 
 from app.models.profile import LinkedInProfile, OptimizationResult, ProfileScore, JobMatchResult
 from app.agents.orchestrator import run_optimization
 from app.agents.analyzer import analyze_profile
 from app.services.job_matcher import match_job
+from app.services.pdf_parser import parse_linkedin_pdf
 
 router = APIRouter(prefix="/api", tags=["optimization"])
 
@@ -82,6 +83,44 @@ async def match_job_description(request: JobMatchRequest):
         raise HTTPException(
             status_code=500,
             detail=f"Job matching failed: {str(e)}",
+        )
+
+
+@router.post("/upload-pdf")
+async def upload_pdf(file: UploadFile = File(...)):
+    """
+    Upload a LinkedIn PDF export and extract profile data.
+    
+    Returns the parsed profile fields so the frontend can auto-fill the form.
+    """
+    if not file.filename or not file.filename.lower().endswith(".pdf"):
+        raise HTTPException(
+            status_code=400,
+            detail="Please upload a PDF file (.pdf)",
+        )
+    
+    try:
+        pdf_bytes = await file.read()
+        
+        if len(pdf_bytes) > 10 * 1024 * 1024:  # 10 MB limit
+            raise HTTPException(
+                status_code=400,
+                detail="PDF file is too large. Maximum size is 10 MB.",
+            )
+        
+        profile = parse_linkedin_pdf(pdf_bytes)
+        
+        return {
+            "success": True,
+            "profile": profile.model_dump(),
+            "message": f"Successfully extracted profile data from {file.filename}",
+        }
+    except HTTPException:
+        raise
+    except Exception as e:
+        raise HTTPException(
+            status_code=500,
+            detail=f"Failed to parse PDF: {str(e)}",
         )
 
 

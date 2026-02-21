@@ -31,6 +31,160 @@ function initForm() {
 
     form.addEventListener('submit', handleSubmit);
     addExpBtn.addEventListener('click', addExperience);
+    initPdfUpload();
+}
+
+// ─── PDF Upload ───────────────────────────────────
+function initPdfUpload() {
+    const uploadZone = document.getElementById('uploadZone');
+    const pdfInput = document.getElementById('pdfInput');
+
+    // Click to browse
+    uploadZone.addEventListener('click', (e) => {
+        if (e.target === pdfInput) return;
+        pdfInput.click();
+    });
+
+    // File selected
+    pdfInput.addEventListener('change', () => {
+        if (pdfInput.files.length > 0) {
+            handlePdfUpload(pdfInput.files[0]);
+        }
+    });
+
+    // Drag and drop
+    uploadZone.addEventListener('dragover', (e) => {
+        e.preventDefault();
+        uploadZone.classList.add('drag-over');
+    });
+
+    uploadZone.addEventListener('dragleave', () => {
+        uploadZone.classList.remove('drag-over');
+    });
+
+    uploadZone.addEventListener('drop', (e) => {
+        e.preventDefault();
+        uploadZone.classList.remove('drag-over');
+        const file = e.dataTransfer.files[0];
+        if (file && file.type === 'application/pdf') {
+            handlePdfUpload(file);
+        } else {
+            showToast('❌ Please drop a PDF file', 'error');
+        }
+    });
+}
+
+async function handlePdfUpload(file) {
+    const uploadProgress = document.getElementById('uploadProgress');
+    const uploadSuccess = document.getElementById('uploadSuccess');
+    const progressFill = document.getElementById('progressFill');
+    const progressText = document.getElementById('progressText');
+    const uploadFileName = document.getElementById('uploadFileName');
+
+    // Reset state
+    uploadSuccess.style.display = 'none';
+    uploadProgress.style.display = 'block';
+    progressFill.style.width = '20%';
+    progressText.textContent = 'Uploading PDF...';
+
+    try {
+        const formData = new FormData();
+        formData.append('file', file);
+
+        progressFill.style.width = '50%';
+        progressText.textContent = 'Parsing profile data...';
+
+        const response = await fetch(`${API_BASE}/api/upload-pdf`, {
+            method: 'POST',
+            body: formData,
+        });
+
+        progressFill.style.width = '80%';
+
+        if (!response.ok) {
+            const err = await response.json();
+            throw new Error(err.detail || 'Failed to parse PDF');
+        }
+
+        const result = await response.json();
+
+        progressFill.style.width = '100%';
+        progressText.textContent = 'Extracting fields...';
+
+        // Auto-fill the form with parsed data
+        fillFormFromProfile(result.profile);
+
+        // Show success
+        setTimeout(() => {
+            uploadProgress.style.display = 'none';
+            uploadSuccess.style.display = 'flex';
+            uploadFileName.textContent = `✓ Extracted from ${file.name}`;
+            showToast('✅ Profile data extracted from PDF!');
+        }, 400);
+    } catch (error) {
+        uploadProgress.style.display = 'none';
+        showToast(`❌ ${error.message}`, 'error');
+        console.error('PDF upload error:', error);
+    }
+}
+
+function fillFormFromProfile(profile) {
+    // Fill headline
+    if (profile.headline) {
+        document.getElementById('headline').value = profile.headline;
+    }
+
+    // Fill summary
+    if (profile.summary) {
+        document.getElementById('summary').value = profile.summary;
+    }
+
+    // Fill skills
+    if (profile.skills && profile.skills.length > 0) {
+        document.getElementById('skills').value = profile.skills.join(', ');
+    }
+
+    // Fill experiences
+    if (profile.experiences && profile.experiences.length > 0) {
+        const container = document.getElementById('experienceContainer');
+
+        profile.experiences.forEach((exp, index) => {
+            let entry;
+            if (index === 0) {
+                // Use the existing first entry
+                entry = container.querySelector('.experience-entry');
+            } else {
+                // Add new entries
+                addExperience();
+                const entries = container.querySelectorAll('.experience-entry');
+                entry = entries[entries.length - 1];
+            }
+
+            if (entry) {
+                const titleInput = entry.querySelector('.exp-title');
+                const companyInput = entry.querySelector('.exp-company');
+                const durationInput = entry.querySelector('.exp-duration');
+                const descInput = entry.querySelector('.exp-description');
+
+                if (titleInput && exp.title) titleInput.value = exp.title;
+                if (companyInput && exp.company) companyInput.value = exp.company;
+                if (durationInput && exp.duration) durationInput.value = exp.duration;
+                if (descInput && exp.description) descInput.value = exp.description;
+            }
+        });
+    }
+
+    // Highlight filled fields with a brief glow animation
+    document.querySelectorAll('#profileForm input, #profileForm textarea').forEach(el => {
+        if (el.value.trim()) {
+            el.style.borderColor = 'var(--accent-green)';
+            el.style.boxShadow = '0 0 8px rgba(16, 185, 129, 0.2)';
+            setTimeout(() => {
+                el.style.borderColor = '';
+                el.style.boxShadow = '';
+            }, 2000);
+        }
+    });
 }
 
 let experienceCount = 1;
@@ -217,9 +371,9 @@ function renderHeadline(headline) {
     content.innerHTML = `
         <div class="result-section">
             ${headline.variants.map(v => {
-                const isRecommended = v === headline.recommended;
-                return `<div class="headline-variant ${isRecommended ? 'recommended' : ''}">${v}</div>`;
-            }).join('')}
+        const isRecommended = v === headline.recommended;
+        return `<div class="headline-variant ${isRecommended ? 'recommended' : ''}">${v}</div>`;
+    }).join('')}
         </div>
         <div class="result-section">
             <h4>Why These Work</h4>
@@ -310,8 +464,8 @@ function renderJobMatch(match) {
     container.style.display = 'block';
 
     const barColor = match.match_score < 40 ? 'var(--gradient-warm)' :
-                     match.match_score < 70 ? 'linear-gradient(135deg, var(--accent-orange), var(--accent-cyan))' :
-                     'var(--gradient-cool)';
+        match.match_score < 70 ? 'linear-gradient(135deg, var(--accent-orange), var(--accent-cyan))' :
+            'var(--gradient-cool)';
 
     content.innerHTML = `
         <div class="result-section">
